@@ -5,6 +5,7 @@
 ریپوی عمومی هیچ داده شخصی قابل خواندن نباشد.
 """
 import base64
+import os
 import time
 
 import requests
@@ -46,6 +47,8 @@ def restore() -> bool:
     try:
         blob = base64.b64decode(data["content"])
         plain = _fernet().decrypt(blob)
+        # restore الان قبل از db.init اجرا می‌شود؛ پس پوشه دیتا را خودش باید بسازد
+        os.makedirs(os.path.dirname(config.DB_PATH), exist_ok=True)
         with open(config.DB_PATH, "wb") as f:
             f.write(plain)
         print(f"[cloud] دیتابیس از ریپو بازیابی شد ({len(plain)} بایت).")
