@@ -18,6 +18,7 @@ import cloud
 import config
 import db
 import handlers
+import shop
 from tg import TelegramAPI, fa, now_tz
 
 
@@ -45,7 +46,14 @@ def scheduler_thread(api: TelegramAPI):
             except Exception:
                 traceback.print_exc()
             last_save = now
-        time.sleep(30)
+        # جعبه‌های آماده باز شدن
+        try:
+            opened = shop.open_due_boxes(api)
+            if opened:
+                log(f"{opened} جعبه باز شد و نتیجه برای صاحبانش ارسال شد 📦")
+        except Exception:
+            traceback.print_exc()
+        time.sleep(config.BOX_CHECK_EVERY)
 
 
 def _next_noon() -> float:

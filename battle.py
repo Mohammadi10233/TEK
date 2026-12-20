@@ -7,6 +7,7 @@ import time
 import config
 import db
 import events
+import shop
 from levels import level_for_points
 from tg import fa, fmt_duration, TGError
 
@@ -82,9 +83,18 @@ def cmd_battle(msg: dict, api, bot_id: int):
     thread.start()
 
 
+def _power_of(uid: int):
+    """قدرت مبارز: مصرف بهترین آیتم + آیتم‌های دائمی. خروجی (درصد، نام آیتم)."""
+    boost, item_name = shop.use_battle_item(uid)
+    return boost, item_name
+
+
 def _run_battle(api, chat_id, reply_to, uid, name_a, tid, name_b):
     try:
-        _battle(api, chat_id, reply_to, uid, name_a, tid, name_b)
+        boost_a, item_a = _power_of(uid)
+        boost_b, item_b = _power_of(tid)
+        _battle(api, chat_id, reply_to, uid, name_a, tid, name_b,
+                boost_a, item_a, boost_b, item_b)
     except Exception:
         import traceback
         traceback.print_exc()
@@ -94,12 +104,21 @@ def _run_battle(api, chat_id, reply_to, uid, name_a, tid, name_b):
             active.discard(tid)
 
 
-def _battle(api, chat_id, reply_to, uid, name_a, tid, name_b):
+def _battle(api, chat_id, reply_to, uid, name_a, tid, name_b,
+            boost_a=0, item_a=None, boost_b=0, item_b=None):
     """اجرای نبرد: پیام شروع + ویرایش هر ۱۵ ثانیه + اعلام نتیجه در دقیقه ۱."""
     e1 = events.render(random.choice(events.STAGE1), name_a, name_b)
     head = f"🟥 {name_a}  🆚  🟦 {name_b}"
-    text = (f"⚔️ نبرد تکیدویی شروع شد!\n\n{head}\n\n━━━━━━━━━━━━━\n"
-            f"🥋 {e1}\n\n⏱ مرحله ۱ از ۴")
+    gear = ""
+    if boost_a or boost_b:
+        gear_lines = []
+        if boost_a and item_a:
+            gear_lines.append(f"🛡 {name_a}: {item_a} (+{boost_a}% قدرت)")
+        if boost_b and item_b:
+            gear_lines.append(f"🛡 {name_b}: {item_b} (+{boost_b}% قدرت)")
+        gear = "\n" + "\n".join(gear_lines) + "\n"
+    text = (f"⚔️ نبرد تکیدویی شروع شد!\n\n{head}\n{gear}\n━━━━━━━━━━━━━\n"
+            f"🥋 {e1}\n\n⏱ مرحله 1 از 4")
     try:
         sent = api.send_message(chat_id, text, reply_to=reply_to)
         mid = sent["message_id"]
@@ -110,7 +129,7 @@ def _battle(api, chat_id, reply_to, uid, name_a, tid, name_b):
         _sleep(config.BATTLE_TICK)
         ev = events.render(random.choice(stage), name_a, name_b)
         txt = (f"⚔️ نبرد تکیدویی در جریان است!\n\n{head}\n\n━━━━━━━━━━━━━\n"
-               f"🥋 {ev}\n\n⏱ مرحله {fa(stage_idx)} از ۴")
+               f"🥋 {ev}\n\n⏱ مرحله {fa(stage_idx)} از 4")
         try:
             api.edit_message(chat_id, mid, txt)
         except TGError:
@@ -118,9 +137,12 @@ def _battle(api, chat_id, reply_to, uid, name_a, tid, name_b):
 
     _sleep(config.BATTLE_TICK)
 
-    # ---- اعلام نتیجه و جوایز ----
+    # ---- اعلام نتیجه و جوایز (قدرت آیتم‌ها روی شانس پیروزی اثر دارد) ----
+    power_a = 1 + boost_a / 100
+    power_b = 1 + boost_b / 100
+    a_wins = random.random() < power_a / (power_a + power_b)
     winner_id, winner_name, loser_id, loser_name = (
-        (uid, name_a, tid, name_b) if random.random() < 0.5 else (tid, name_b, uid, name_a))
+        (uid, name_a, tid, name_b) if a_wins else (tid, name_b, uid, name_a))
     win_line = events.render(random.choice(events.WIN_LINES), winner_name, loser_name)
     lose_line = events.render(random.choice(events.LOSE_LINES), winner_name, loser_name)
 

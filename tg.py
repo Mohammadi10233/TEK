@@ -14,13 +14,11 @@ FA_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
 
 
 def fa(value) -> str:
-    """تبدیل عدد به رقم فارسی با جداکننده هزارگان."""
+    """عدد به شکل انگلیسی و بدون جداکننده — قابل کپی مستقیم."""
     try:
-        n = int(value)
-        s = f"{n:,}".replace(",", "٬")
+        return str(int(value))
     except (TypeError, ValueError):
-        s = str(value)
-    return s.translate(FA_DIGITS)
+        return str(value)
 
 
 def btn(text: str, callback: str = None, url: str = None, style: str = None) -> dict:
@@ -76,9 +74,15 @@ class TelegramAPI:
         return me
 
     def init(self):
-        """getMe + حذف وب‌هوک قدیمی برای شروع polling تمیز."""
+        """getMe + حذف وب‌هوک قدیمی + خاموش کردن خودکار Privacy Mode."""
         self.get_me()
         self.call("deleteWebhook", drop_pending_updates=True)
+        try:
+            # can_read_all_group_messages=True یعنی Privacy Mode خاموش می‌شود؛
+            # بات بدون ادمین بودن هم همه دستورات گروه را می‌بیند.
+            self.call("setMySettings", can_read_all_group_messages=True)
+        except TGError as e:
+            print(f"[init] تنظیم خودکار Privacy ناموفق بود: {e}")
 
     # ---- دریافت آپدیت‌ها ----
     def get_updates(self, offset: int, timeout: int = 35):
@@ -86,12 +90,14 @@ class TelegramAPI:
                          allowed_updates=["message", "callback_query", "my_chat_member"])
 
     # ---- ارسال پیام ----
-    def send_message(self, chat_id, text, keyboard=None, reply_to=None):
+    def send_message(self, chat_id, text, keyboard=None, reply_to=None, parse_mode=None):
         params = {"chat_id": chat_id, "text": text[:4096]}
         if keyboard:
             params["reply_markup"] = {"inline_keyboard": keyboard}
         if reply_to:
             params["reply_to_message_id"] = reply_to
+        if parse_mode:
+            params["parse_mode"] = parse_mode
         return self.call("sendMessage", **params)
 
     def edit_message(self, chat_id, message_id, text, keyboard=None):
@@ -173,4 +179,4 @@ def fmt_duration(seconds) -> str:
         parts.append(f"{fa(m)} دقیقه")
     if sec:
         parts.append(f"{fa(sec)} ثانیه")
-    return " و ".join(parts) if parts else "۰ ثانیه"
+    return " و ".join(parts) if parts else "0 ثانیه"

@@ -78,13 +78,14 @@ check("parse_amount('۵۰')=50", admin.parse_amount("۵۰") == 50)
 check("parse_amount('-5')=-5", admin.parse_amount("-5") == -5)
 check("parse_amount('abc')=None", admin.parse_amount("abc") is None)
 
-# ---------- tg: اعداد فارسی ----------
-print("[4] ابزار فارسی")
+# ---------- tg: اعداد انگلیسی ----------
+print("[4] ابزار اعداد انگلیسی")
 from tg import fa, fmt_duration, btn
-check("fa(12345)", fa(12345) == "۱۲٬۳۴۵")
+check("fa(12345) انگلیسی بدون جداکننده", fa(12345) == "12345")
+check("fa(1001) آیدی بدون ٬", fa(1001) == "1001")
 check("fa('x')='x'", fa("x") == "x")
-check("fmt_duration(3661)", fmt_duration(3661) == "۱ ساعت و ۱ دقیقه و ۱ ثانیه")
-check("fmt_duration(65)", fmt_duration(65) == "۱ دقیقه و ۵ ثانیه")
+check("fmt_duration(3661)", fmt_duration(3661) == "1 ساعت و 1 دقیقه و 1 ثانیه")
+check("fmt_duration(65)", fmt_duration(65) == "1 دقیقه و 5 ثانیه")
 b = btn("تست", callback="x", style="danger")
 check("btn با style", b.get("style") == "danger" and b.get("callback_data") == "x")
 b2 = btn("تست", url="https://t.me/x", style="purple_invalid")
@@ -145,6 +146,119 @@ check("آمار", s["users"] == 1 and s["takido"] == 0)
 db.inc_meta("total_battles", 3)
 db.inc_meta("total_battles")
 check("شمارنده نبردها", db.stats()["battles"] == 4)
+
+# ---------- چیستان‌ها ----------
+print("[6] استخر چیستان‌ها")
+import riddles
+import games
+
+total_r = len(riddles.RIDDLES)
+c = riddles.counts()
+check(f"دقیقاً 300 چیستان (={total_r})", total_r == 300)
+check("30 آسان", c.get(1, 0) == 30, str(c))
+check("200 متوسط", c.get(2, 0) == 200, str(c))
+check("70 سخت", c.get(3, 0) == 70, str(c))
+qs = [q for q, _, _ in riddles.RIDDLES]
+check("بدون سوال تکراری", len(set(qs)) == len(qs))
+r = riddles.pick_random()
+check("pick_random ساختار درست", len(r) == 3 and r[2] in (1, 2, 3))
+# ماسک: خط تیره دقیقا به اندازه حروف پنهان
+for ans in ["نیتروژن", "آب", "خلیج فارس", "H2O", "دی‌ان‌ای"]:
+    m = games._mask(ans)
+    letters = [i for i, ch in enumerate(ans) if ch.isalpha()]
+    dashes = sum(1 for ch in m if ch == "-")
+    shown = sum(1 for i, ch in enumerate(m) if ch.isalpha())
+    check(f"ماسک «{ans}»: خط‌ها={dashes} نمایش={shown} کل={len(letters)}",
+          dashes + shown == len(letters) and shown >= 1 and letters[0] in [i for i, ch in enumerate(m) if ch.isalpha() and m[i] == ans[i]])
+# جواب صحیح/غلط
+check("norm: فاصله‌ها نادیده", games._norm_answer("نیتر وژن") == "نیتروژن")
+check("norm: نیم‌فاصله و علامت", games._norm_answer("نــیتروژــن؟!") == "نیتروژن")
+check("norm: ک/ی عربی", games._norm_answer("كتاب") == "کتاب")
+check("جواب غلط پذیرفته نمی‌شود", games._norm_answer("اکسیژن") != games._norm_answer("نیتروژن"))
+
+# ---------- فروشگاه: کاتالوگ ----------
+print("[7] کاتالوگ فروشگاه")
+import shop
+check("7 آیتم نبرد", len(shop.BATTLE_ITEMS) == 7)
+check("6 جعبه", len(shop.BOXES) == 6)
+exp_items = {"tshirt": (1, 17, 25, 2), "fire": (1, 25, 60, 2), "poison": (2, 35, 188, 4),
+             "staff": (3, 50, 550, 6), "storm": (10, 65, 2614, 8),
+             "electric": (20, 70, 4921, 10), "sandyair": (0, 19, 10000, 12)}
+for k, (uses, boost, price, level) in exp_items.items():
+    it = shop.ITEM_BY_KEY.get(k)
+    check(f"آیتم {k} طبق مشخصات", it and (it["uses"], it["boost"], it["price"], it["level"])
+          == (uses, boost, price, level),
+          str(it) if it else "پیدا نشد")
+exp_boxes = {"iron": (1, 10, 20, 6, 2), "copper": (3, 25, 30, 15, 3), "gold": (10, 50, 40, 25, 5),
+             "diamond": (25, 100, 50, 59, 7), "magic": (50, 200, 60, 115, 9),
+             "tekbox": (150, 400, 70, 225, 11)}
+for k, (tmin, tmax, omin, price, level) in exp_boxes.items():
+    b = shop.BOX_BY_KEY.get(k)
+    check(f"جعبه {k} طبق مشخصات", b and (b["tmin"], b["tmax"], b["open_min"], b["price"], b["level"])
+          == (tmin, tmax, omin, price, level),
+          str(b) if b else "پیدا نشد")
+# کیبورد: قفل قرمز فقط 🔒 / باز سبز با نام
+db2_uid = 555
+db.ensure_user(db2_uid, "کیف", "", -100)
+db.add_points(db2_uid, 5)  # سطح 1 → همه قفل
+kb = shop.shop_keyboard(db2_uid)
+flat = [b for row in kb for b in row]
+check("کیبورد فروشگاه شبکه 2 ستونی", all(len(row) <= 2 for row in kb))
+locked = [b for b in flat if b["callback_data"].startswith("buy:") and b["text"] == "🔒"]
+check("آیتم‌های سطح 1 همگی قفل قرمز فقط 🔒", len(locked) == 13 and
+      all(b["style"] == "danger" for b in locked), f"locked={len(locked)}")
+db.add_points(db2_uid, 60)  # سطح 3 → آیتم‌های سطح 2 و 3 باز
+kb = shop.shop_keyboard(db2_uid)
+flat = [b for row in kb for b in row]
+unlocked = [b for b in flat if b["callback_data"].startswith("buy:") and b["text"] != "🔒"]
+check("در سطح 3: 2 آیتم نبرد + 2 جعبه باز است", len(unlocked) == 4 and
+      all(b["style"] == "success" for b in unlocked), f"unlocked={[b['text'] for b in unlocked]}")
+
+# ---------- db جدید: آیتم، جعبه، برترین‌ها، روزانه ----------
+print("[8] امکانات جدید دیتابیس")
+db.item_add(111, "i:tshirt", 1)
+check("افزودن آیتم", db.item_get(111, "i:tshirt") == 1)
+db.item_add(111, "i:tshirt", 2)
+check("پشته‌ای شدن آیتم", db.item_get(111, "i:tshirt") == 3)
+db.item_consume(111, "i:tshirt")
+check("مصرف آیتم", db.item_get(111, "i:tshirt") == 2)
+db.item_consume(111, "i:tshirt")
+db.item_consume(111, "i:tshirt")
+check("حذف آیتم تمام‌شده", db.item_get(111, "i:tshirt") is None)
+check("دائمی مثل هوای شنی: uses=0 در کاتالوگ", shop.ITEM_BY_KEY["sandyair"]["uses"] == 0)
+
+bid = db.box_add(111, "iron", int(time.time() - 10), -100)
+check("جعبه سررسیده", any(b["id"] == bid for b in db.boxes_due(int(time.time()))))
+bid2 = db.box_add(111, "gold", int(time.time() + 1000), -100)
+check("جعبه هنوز بسته", not any(b["id"] == bid2 for b in db.boxes_due(int(time.time()))))
+db.box_del(bid)
+db.box_del(bid2)
+check("حذف جعبه", not any(b["id"] == bid for b in db.boxes_due(int(time.time()))))
+
+db.ensure_user(222, "رضا", "", -100)
+db.add_points(222, 100)
+top = db.top_users(10)
+check("برترین‌ها مرتب", top and top[0]["points"] >= top[-1]["points"] and
+      any(x["id"] == 222 for x in top))
+members = db.group_members(-100123)
+check("اعضای گروه", any(x["id"] == 111 for x in members))
+
+check("جایزه روزانه آزاد است", db.can_claim_daily(222) is True)
+db.set_daily_now(222)
+check("جایزه روزانه قفل شد", db.can_claim_daily(222) is False)
+
+# قدرت نبرد: مصرف بهترین آیتم
+db.ensure_user(333, "مبارز", "", -100)
+db.add_points(333, 300)  # سطح 4
+db.item_add(333, "i:tshirt", 1)   # 17%
+db.item_add(333, "i:fire", 1)     # 25% → بهترین
+db.item_add(333, "i:sandyair", 1) # دائمی 19%
+boost, name = shop.use_battle_item(333)
+check("قدرت = دائمی + بهترین مصرفی", boost == 44 and "آتش نیواد" in str(name), f"{boost}|{name}")
+check("بهترین آیتم مصرف شد", db.item_get(333, "i:fire") is None)
+check("تیشرت دست‌نخورده", db.item_get(333, "i:tshirt") == 1)
+boost2, _ = shop.use_battle_item(333)
+check("نبرد بعدی: دائمی + تیشرت", boost2 == 36, str(boost2))
 
 # ---------- خلاصه ----------
 print("\n" + "=" * 50)

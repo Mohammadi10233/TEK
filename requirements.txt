@@ -1,2 +1,4 @@
 requests>=2.31.0
 cryptography>=42.0.0
+jdatetime>=4.1.0
+hijridate>=2.3.0

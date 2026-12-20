@@ -13,12 +13,19 @@ _conn: sqlite3.Connection = None
 
 
 def init(db_path: str):
-    """اتصال به دیتابیس و ساخت جداول."""
+    """اتصال به دیتابیس و ساخت جداول (+ مایگریشن از نسخه‌های قبل)."""
     global _conn
     os.makedirs(os.path.dirname(db_path), exist_ok=True)
     _conn = sqlite3.connect(db_path, check_same_thread=False)
     _conn.row_factory = sqlite3.Row
     with _lock:
+        # مایگریشن states: در نسخه ۱ کلید جدول user_id بود؛ از v1.1 کلید رشته‌ای است
+        cols = [r[1] for r in _conn.execute("PRAGMA table_info(states)").fetchall()]
+        if cols and "user_id" in cols:
+            _conn.execute("DROP TABLE states")
+        ucols = [r[1] for r in _conn.execute("PRAGMA table_info(users)").fetchall()]
+        if ucols and "last_daily" not in ucols:
+            _conn.execute("ALTER TABLE users ADD COLUMN last_daily INTEGER DEFAULT 0")
         _conn.executescript("""
         CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY,
@@ -32,7 +39,8 @@ def init(db_path: str):
             blocked_until INTEGER DEFAULT 0,
             last_release_req TEXT DEFAULT '',
             last_group INTEGER DEFAULT 0,
-            created_at INTEGER DEFAULT 0
+            created_at INTEGER DEFAULT 0,
+            last_daily INTEGER DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS cooldowns (
             user_id INTEGER,
@@ -41,13 +49,26 @@ def init(db_path: str):
             PRIMARY KEY (user_id, cmd)
         );
         CREATE TABLE IF NOT EXISTS states (
-            user_id INTEGER PRIMARY KEY,
+            key TEXT PRIMARY KEY,
             kind TEXT,
             payload TEXT DEFAULT ''
         );
         CREATE TABLE IF NOT EXISTS meta (
             key TEXT PRIMARY KEY,
             value TEXT DEFAULT ''
+        );
+        CREATE TABLE IF NOT EXISTS items (
+            user_id INTEGER,
+            key TEXT,
+            uses INTEGER DEFAULT 0,
+            PRIMARY KEY (user_id, key)
+        );
+        CREATE TABLE IF NOT EXISTS boxes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER,
+            key TEXT,
+            open_at INTEGER,
+            chat_id INTEGER DEFAULT 0
         );
         """)
         _conn.commit()
@@ -142,8 +163,10 @@ def reset_user(uid: int):
     with _lock:
         _conn.execute(
             "UPDATE users SET takido=0, points=0, wins=0, losses=0, is_jailed=0, "
-            "blocked_until=0, last_release_req='' WHERE id=?", (uid,))
+            "blocked_until=0, last_release_req='', last_daily=0 WHERE id=?", (uid,))
         _conn.execute("DELETE FROM cooldowns WHERE user_id=?", (uid,))
+        _conn.execute("DELETE FROM items WHERE user_id=?", (uid,))
+        _conn.execute("DELETE FROM boxes WHERE user_id=?", (uid,))
         _conn.commit()
 
 
@@ -203,26 +226,126 @@ def set_cooldown(uid: int, cmd: str, seconds: int):
         _conn.commit()
 
 
-# ---------- وضعیت‌های مکالمه (نظردهی، فلوهای ادمین) ----------
+# ---------- وضعیت‌های مکالمه (نظردهی، گزارش، فلوهای ادمین) ----------
+# کلید رشته‌ای: برای پیوی str(uid)، برای گروه "uid:chat_id"
 
-def set_state(uid: int, kind: str, payload: str = ""):
+def set_state(key: str, kind: str, payload: str = ""):
     with _lock:
         _conn.execute(
-            "INSERT INTO states (user_id, kind, payload) VALUES (?,?,?) "
-            "ON CONFLICT(user_id) DO UPDATE SET kind=excluded.kind, payload=excluded.payload",
-            (uid, kind, payload))
+            "INSERT INTO states (key, kind, payload) VALUES (?,?,?) "
+            "ON CONFLICT(key) DO UPDATE SET kind=excluded.kind, payload=excluded.payload",
+            (str(key), kind, payload))
         _conn.commit()
 
 
-def get_state(uid: int):
+def get_state(key: str):
     with _lock:
-        row = _conn.execute("SELECT kind, payload FROM states WHERE user_id=?", (uid,)).fetchone()
+        row = _conn.execute("SELECT kind, payload FROM states WHERE key=?",
+                            (str(key),)).fetchone()
         return (row["kind"], row["payload"]) if row else None
 
 
-def del_state(uid: int):
+def del_state(key: str):
     with _lock:
-        _conn.execute("DELETE FROM states WHERE user_id=?", (uid,))
+        _conn.execute("DELETE FROM states WHERE key=?", (str(key),))
+        _conn.commit()
+
+
+# ---------- فروشگاه: آیتم‌ها و جعبه‌ها ----------
+
+def item_add(uid: int, key: str, uses: int):
+    """uses به موجودی اضافه می‌کند (اگر آیتم نبود ساخته می‌شود)."""
+    with _lock:
+        _conn.execute(
+            "INSERT INTO items (user_id, key, uses) VALUES (?,?,?) "
+            "ON CONFLICT(user_id, key) DO UPDATE SET uses = uses + excluded.uses",
+            (uid, key, uses))
+        _conn.commit()
+
+
+def item_get(uid: int, key: str):
+    """تعداد باقی‌مانده استفاده از آیتم یا None (ندارد)."""
+    with _lock:
+        row = _conn.execute("SELECT uses FROM items WHERE user_id=? AND key=?",
+                            (uid, key)).fetchone()
+        return row[0] if row else None
+
+
+def item_consume(uid: int, key: str):
+    """یک استفاده کم می‌کند؛ اگر صفر شد آیتم حذف می‌شود."""
+    with _lock:
+        _conn.execute("UPDATE items SET uses = uses - 1 WHERE user_id=? AND key=?",
+                      (uid, key))
+        _conn.execute("DELETE FROM items WHERE user_id=? AND key=? AND uses <= 0",
+                      (uid, key))
+        _conn.commit()
+
+
+def items_list(uid: int):
+    with _lock:
+        rows = _conn.execute("SELECT key, uses FROM items WHERE user_id=?",
+                             (uid,)).fetchall()
+        return [dict(r) for r in rows]
+
+
+def box_add(uid: int, key: str, open_at: int, chat_id: int = 0) -> int:
+    with _lock:
+        cur = _conn.execute(
+            "INSERT INTO boxes (user_id, key, open_at, chat_id) VALUES (?,?,?,?)",
+            (uid, key, int(open_at), chat_id))
+        _conn.commit()
+        return cur.lastrowid
+
+
+def boxes_due(now_ts: int):
+    """جعبه‌هایی که زمان باز شدنشان رسیده."""
+    with _lock:
+        rows = _conn.execute("SELECT * FROM boxes WHERE open_at <= ?",
+                             (int(now_ts),)).fetchall()
+        return [dict(r) for r in rows]
+
+
+def box_del(box_id: int):
+    with _lock:
+        _conn.execute("DELETE FROM boxes WHERE id=?", (box_id,))
+        _conn.commit()
+
+
+def boxes_list(uid: int):
+    with _lock:
+        rows = _conn.execute("SELECT id, key, open_at FROM boxes WHERE user_id=?",
+                             (uid,)).fetchall()
+        return [dict(r) for r in rows]
+
+
+# ---------- برترین‌ها و جایزه روزانه ----------
+
+def top_users(limit: int = 20):
+    """کاربران برتر بر اساس امتیاز."""
+    with _lock:
+        rows = _conn.execute(
+            "SELECT id, name, username, points, takido FROM users "
+            "WHERE points > 0 ORDER BY points DESC LIMIT ?", (limit,)).fetchall()
+        return [dict(r) for r in rows]
+
+
+def group_members(chat_id: int):
+    """کاربرانی که آخرین گروهشان همین گروه است."""
+    with _lock:
+        rows = _conn.execute(
+            "SELECT id, name, username, points, takido FROM users WHERE last_group=?",
+            (chat_id,)).fetchall()
+        return [dict(r) for r in rows]
+
+
+def can_claim_daily(uid: int) -> bool:
+    u = get_user(uid)
+    return bool(u) and time.time() - (u.get("last_daily") or 0) >= 86400
+
+
+def set_daily_now(uid: int):
+    with _lock:
+        _conn.execute("UPDATE users SET last_daily=? WHERE id=?", (int(time.time()), uid))
         _conn.commit()
 
 

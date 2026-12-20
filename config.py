@@ -42,3 +42,23 @@ BATTLE_COOLDOWN = 10 * 60       # کول‌داون «نبرد تکیدویی»:
 BATTLE_TICK = float(os.environ.get("BATTLE_TICK", "15"))   # هر ۱۵ ثانیه یک اتفاق
 BATTLE_TAKIDO_MIN, BATTLE_TAKIDO_MAX = 4, 9
 BATTLE_POINTS_MIN, BATTLE_POINTS_MAX = 2, 4
+
+# ---- گزارش (ریپلای) ----
+REPORT_MAX_CHARS = 750
+
+# ---- چیستان ----
+RIDDLE_TIME = float(os.environ.get("RIDDLE_TIME", "60"))   # مهلت جواب (ثانیه)
+RIDDLE_COOLDOWN = 30 * 60       # کول‌داون چیستان: ۳۰ دقیقه
+RIDDLE_TAKIDO_MIN, RIDDLE_TAKIDO_MAX = 6, 12
+RIDDLE_POINTS_MIN, RIDDLE_POINTS_MAX = 3, 7
+
+# ---- جایزه روزانه ----
+DAILY_COOLDOWN = 24 * 60 * 60
+DAILY_TAKIDO_MIN, DAILY_TAKIDO_MAX = 3, 20
+DAILY_POINTS_MIN, DAILY_POINTS_MAX = 0, 7
+
+# ---- ماچ و فروشگاه ----
+KISS_COOLDOWN = 60
+KISS_MIN_LEVEL = 2
+SHOP_MIN_LEVEL = 2
+BOX_CHECK_EVERY = 30            # هر ۳۰ ثانیه چک جعبه‌های آماده باز شدن
