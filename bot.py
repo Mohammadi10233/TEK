@@ -97,6 +97,8 @@ def polling_loop(api: TelegramAPI):
     while True:
         try:
             updates = api.get_updates(offset, timeout=35)
+            if conflict_since is not None:
+                log("✅ تداخل polling رفع شد؛ ادامه کار عادی.")
             conflict_since = None
             for upd in updates:
                 offset = upd["update_id"] + 1
@@ -123,16 +125,21 @@ def main():
         print("خطا: BOT_TOKEN تنظیم نشده!", flush=True)
         sys.exit(1)
 
-    db.init(config.DB_PATH)
-    log(f"دیتابیس آماده شد: {config.DB_PATH}")
-
+    # ترتیب حیاتی (باگ v1.1.0): اول بازیابی دیتابیس ابری، بعد ساخت جداول/مایگریشن.
+    # اگر اول init شود و بعد restore فایل دیتابیس را با بکاپ قدیمی بازنویسی کند،
+    # جداول جدید (boxes/items) و اسکیمای تازه states از بین می‌روند و همه پیام‌ها
+    # با «no such column: key» بی‌صدا کرش می‌کنند و بات به هیچ‌چیز جواب نمی‌دهد!
     if cloud.available():
         try:
-            cloud.restore()
+            if cloud.restore():
+                log("دیتابیس ابری بازیابی شد؛ مایگریشن روی دیتای واقعی انجام می‌شود...")
         except Exception:
             traceback.print_exc()
     else:
         log("cloud غیرفعال (GH_PAT/GH_REPO/DB_KEY ناقص)؛ فقط دیتابیس محلی.")
+
+    db.init(config.DB_PATH)
+    log(f"دیتابیس آماده و مایگریت شد: {config.DB_PATH}")
 
     api = TelegramAPI(config.BOT_TOKEN)
     api.init()  # getMe + deleteWebhook(drop_pending_updates=True)

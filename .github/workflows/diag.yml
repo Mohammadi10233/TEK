@@ -1,0 +1,25 @@
+name: TEK Diag
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Run bot 100 seconds (diagnostic)
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          ADMIN_ID: ${{ secrets.ADMIN_ID }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          DB_KEY: ${{ secrets.DB_KEY }}
+          GH_REPO: Mohammadi10233/TEK
+          RUN_NUMBER: 2
+        run: |
+          timeout 100 python bot.py || true
+          echo "=== diag end (100s) ==="
